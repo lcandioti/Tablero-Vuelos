@@ -296,6 +296,18 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     <div class="phead"><h2 id="h-last">Últimos vuelos</h2><span class="sub" id="last-sub"></span></div>
     <div class="tbl" id="last"></div>
   </section>
+
+  <section class="panel" aria-labelledby="h-per">
+    <div class="phead"><h2 id="h-per">Vuelos por período</h2>
+      <div class="alu-ctl">
+        <div class="chips" id="per-rap"></div>
+        <label class="mfilter"><span class="flabel">Desde</span><input type="date" id="per-from"></label>
+        <label class="mfilter"><span class="flabel">Hasta</span><input type="date" id="per-to"></label>
+        <button class="btn" id="per-xls" type="button" disabled>Descargar Excel</button><button class="btn" id="per-pdf" type="button" disabled>Descargar PDF</button></div>
+    </div>
+    <p class="sub" style="margin:0" id="per-filtro"></p>
+    <div id="per-body"></div>
+  </section>
   </div>
 
   <div class="view" id="view-mant" role="tabpanel" hidden>
@@ -1183,6 +1195,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     renderPurpose(rows);
     renderLast(rows);
     renderAlumno();
+    renderPeriodo();
     renderProjAvg();
     renderMant();
     renderControles();
@@ -1362,34 +1375,42 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     var ord = { C150: 0, S091: 1, RYM: 2, Simulador: 9 };
     return Object.keys(P).sort(function(x, y){ return (x in ord ? ord[x] : 5) - (y in ord ? ord[y] : 5) || x.localeCompare(y); }).map(function(k){ return P[k]; });
   }
-  function aluExcel(a){
-    var hoy = new Date(), ps = aluProyectos(a);
-    var sub = "Filtro: " + filtroTexto() + " · generado el " + fecha4(hoy);
-    // Hoja de resumen + una hoja por proyecto, así no se mezclan
+  // Excel genérico: hoja Resumen + una hoja por proyecto (C150, S091, RYM, Simulador…)
+  // o = { titulo, sub, f, h, cab: [...], anchos: [...], celdas: function(f){ return [...] } } — Horas y Acumulado se agregan al final
+  function vuelosExcel(o){
+    var ps = aluProyectos(o);
     var res = [
-      [{ v: "Génesis Aviación · Vuelos de " + a.nombre, s: 5 }],
-      [sub + " · " + a.f.length + " vuelos · " + fmtH1(a.h) + " h"],
+      [{ v: "Génesis Aviación · " + o.titulo, s: 5 }],
+      [o.sub + " · " + o.f.length + " vuelos · " + fmtH1(o.h) + " h"],
       [],
       ["Proyecto", "Vuelos", "Horas", "Primer vuelo", "Último vuelo"].map(function(t){ return { v: t, s: 6 }; })
     ];
     ps.forEach(function(p){ res.push([proyectoNombre(p.p), p.f.length, { v: Math.round(p.h * 100) / 100, s: 3 }, { d: p.f[0].date }, { d: p.f[p.f.length - 1].date }]); });
-    res.push([{ v: "Total", s: 1 }, { v: a.f.length, s: 1 }, { f: "SUM(C5:C" + (4 + ps.length) + ")", v: Math.round(a.h * 100) / 100, s: 4 }, { v: "", s: 1 }, { v: "", s: 1 }]);
+    res.push([{ v: "Total", s: 1 }, { v: o.f.length, s: 1 }, { f: "SUM(C5:C" + (4 + ps.length) + ")", v: Math.round(o.h * 100) / 100, s: 4 }, { v: "", s: 1 }, { v: "", s: 1 }]);
     var hojas = [{ nombre: "Resumen", filas: res, anchos: [20, 9, 9, 13, 13], congelar: 0 }];
+    var nh = o.cab.length, cH = colL(nh), cA = colL(nh + 1);
     ps.forEach(function(p){
       var filas = [
-        [{ v: "Génesis Aviación · " + proyectoNombre(p.p) + " · " + a.nombre, s: 5 }],
-        [sub + " · " + p.f.length + " vuelos · " + fmtH1(p.h) + " h"],
+        [{ v: "Génesis Aviación · " + proyectoNombre(p.p) + " · " + o.titulo, s: 5 }],
+        [o.sub + " · " + p.f.length + " vuelos · " + fmtH1(p.h) + " h"],
         [],
-        ["Fecha", "Avión", "Instructor", "Finalidad", "Origen", "Destino", "Horas", "Acumulado"].map(function(t){ return { v: t, s: 6 }; })
+        o.cab.concat(["Horas", "Acumulado"]).map(function(t){ return { v: t, s: 6 }; })
       ];
       var ini = filas.length + 1, acc = 0;
       p.f.forEach(function(f, i){ var r = filas.length + 1; acc += f.hours;
-        filas.push([{ d: f.date }, f.ac, f.inst, f.purpose, f.from, f.to, { v: Math.round(f.hours * 100) / 100, s: 3 }, { f: (i ? "H" + (r - 1) + "+" : "") + "G" + r, v: Math.round(acc * 100) / 100, s: 3 }]); });
-      var fin = filas.length;
-      filas.push([{ v: "Total", s: 1 }, { v: p.f.length + " vuelos", s: 1 }, { v: "", s: 1 }, { v: "", s: 1 }, { v: "", s: 1 }, { v: "", s: 1 }, { f: "SUM(G" + ini + ":G" + fin + ")", v: Math.round(p.h * 100) / 100, s: 4 }, { v: "", s: 1 }]);
-      hojas.push({ nombre: p.p, filas: filas, anchos: [12, 11, 24, 11, 9, 9, 9, 11], congelar: 4 });
+        filas.push(o.celdas(f).concat([{ v: Math.round(f.hours * 100) / 100, s: 3 }, { f: (i ? cA + (r - 1) + "+" : "") + cH + r, v: Math.round(acc * 100) / 100, s: 3 }])); });
+      var fin = filas.length, tot = [{ v: "Total", s: 1 }, { v: p.f.length + " vuelos", s: 1 }];
+      while (tot.length < nh) tot.push({ v: "", s: 1 });
+      tot.push({ f: "SUM(" + cH + ini + ":" + cH + fin + ")", v: Math.round(p.h * 100) / 100, s: 4 }, { v: "", s: 1 });
+      filas.push(tot);
+      hojas.push({ nombre: p.p, filas: filas, anchos: o.anchos.concat([9, 11]), congelar: 4 });
     });
     return xlsxLibro(hojas);
+  }
+  function aluExcel(a){
+    return vuelosExcel({ titulo: "Vuelos de " + a.nombre, sub: "Filtro: " + filtroTexto() + " · generado el " + fecha4(new Date()), f: a.f, h: a.h,
+      cab: ["Fecha", "Avión", "Instructor", "Finalidad", "Origen", "Destino"], anchos: [12, 11, 24, 11, 9, 9],
+      celdas: function(f){ return [{ d: f.date }, f.ac, f.inst, f.purpose, f.from, f.to]; } });
   }
 
   // --- PDF mínimo (Helvetica, A4) sin librerías externas ---
@@ -1424,9 +1445,10 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     var b = new Uint8Array(out.length); for (var i = 0; i < out.length; i++) b[i] = out.charCodeAt(i) & 255;
     return b;
   }
-  function aluPdf(a){
+  // o = { titulo, filtro, f, h, cols: [[nombre, ancho, "r"?]…], vals: function(f, i, acc){ return [...] } } — la anteúltima columna es Horas
+  function vuelosPdf(o){
     var W = 595.28, H = 841.89, M = 40, hoy = new Date();
-    var cols = [["#", 22, "r"], ["Fecha", 58], ["Avión", 62], ["Instructor", 140], ["Finalidad", 58], ["Ruta", 90], ["Horas", 42, "r"], ["Acum.", 43, "r"]];
+    var cols = o.cols, a = o;
     function esc2(s){ return pdfTxt(s).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)"); }
     function txt(x, y, s, size, bold, color){ return (color || "0 0 0") + " rg BT /" + (bold ? "F2" : "F1") + " " + size + " Tf " + x.toFixed(2) + " " + y.toFixed(2) + " Td (" + esc2(s) + ") Tj ET\n"; }
     function txtR(x, y, s, size, bold, color){ return txt(x - anchoTxt(s, size, bold), y, s, size, bold, color); }
@@ -1436,7 +1458,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
       cols.forEach(function(c, i){ var v = cortar(vals[i], c[1] - 6, size, bold); s += c[2] === "r" ? txtR(x + c[1] - 4, y, v, size, bold, color) : txt(x + 2, y, v, size, bold, color); x += c[1]; });
       return s;
     }
-    var paginas = [], c = "", y, fila = 15, ps = aluProyectos(a);
+    var paginas = [], c = "", y, fila = 15, ps = aluProyectos(o);
     function encabezadoTabla(){
       c += "0.906 0.898 0.878 rg " + M + " " + (y - 5).toFixed(2) + " " + (W - 2 * M) + " 16 re f\n";
       c += celdas(y, cols.map(function(x){ return x[0]; }), 8, true, "0.25 0.25 0.25"); y -= fila + 2;
@@ -1454,33 +1476,114 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
       c = ""; y = H - M;
       if (pi === 0){
         c += txt(M, y - 4, "Génesis Aviación", 10, true, "0.769 0.071 0.188"); y -= 26;
-        c += txt(M, y, "Vuelos de " + a.nombre, 17, true); y -= 18;
-        c += txt(M, y, "Filtro: " + filtroTexto() + "  ·  generado el " + fecha4(hoy), 9, false, "0.35 0.35 0.35"); y -= 22;
+        c += txt(M, y, o.titulo, 17, true); y -= 18;
+        c += txt(M, y, "Filtro: " + o.filtro + "  ·  generado el " + fecha4(hoy), 9, false, "0.35 0.35 0.35"); y -= 22;
         resumen([["Vuelos", fmtInt(a.f.length)], ["Horas totales", fmtH1(a.h)]].concat(ps.map(function(q){ return [proyectoNombre(q.p), fmtH1(q.h) + " h"]; })));
         c += linea(M, y + 8, W - M, y + 8, "0.6"); y -= 14;
       } else {
-        c += txt(M, y - 4, "Génesis Aviación  ·  Vuelos de " + a.nombre, 9, true, "0.35 0.35 0.35"); y -= 26;
+        c += txt(M, y - 4, "Génesis Aviación  ·  " + o.titulo, 9, true, "0.35 0.35 0.35"); y -= 26;
       }
       c += txt(M, y, proyectoNombre(p.p), 15, true, "0.769 0.071 0.188"); y -= 16;
       c += txt(M, y, fmtInt(p.f.length) + " vuelos  ·  " + fmtH1(p.h) + " h  ·  del " + fecha4(p.f[0].date) + " al " + fecha4(p.f[p.f.length - 1].date), 9, false, "0.35 0.35 0.35"); y -= 20;
       encabezadoTabla();
       var acc = 0;
       p.f.forEach(function(f, i){
-        if (y < M + 30){ paginas.push(c); c = ""; y = H - M; c += txt(M, y, proyectoNombre(p.p) + "  ·  " + a.nombre + " (continuación)", 9, true, "0.35 0.35 0.35"); y -= 18; encabezadoTabla(); }
+        if (y < M + 30){ paginas.push(c); c = ""; y = H - M; c += txt(M, y, proyectoNombre(p.p) + "  ·  " + o.titulo + " (continuación)", 9, true, "0.35 0.35 0.35"); y -= 18; encabezadoTabla(); }
         acc += f.hours;
-        c += celdas(y, [String(i + 1), fecha4(f.date), f.ac, f.inst, f.purpose, ruta(f), fmtH1(f.hours), fmtH1(acc)], 8, false);
+        c += celdas(y, o.vals(f, i, acc), 8, false);
         c += linea(M, y - 5, W - M, y - 5, "0.88"); y -= fila;
       });
       if (y < M + 30){ paginas.push(c); c = ""; y = H - M; }
       c += linea(M, y + 9, W - M, y + 9, "0.3");
       c += txt(M + 24, y - 2, "Total " + proyectoNombre(p.p) + "  ·  " + fmtInt(p.f.length) + " vuelos", 9, true);
-      var xh = M + cols.slice(0, 7).reduce(function(t, x){ return t + x[1]; }, 0) - 4;
+      var xh = M + cols.slice(0, cols.length - 1).reduce(function(t, x){ return t + x[1]; }, 0) - 4;
       c += txtR(xh, y - 2, fmtH1(p.h), 9, true);
     });
     paginas.push(c);
     paginas = paginas.map(function(p, i){ return p + txtR(W - M, 24, "Página " + (i + 1) + " de " + paginas.length, 8, false, "0.5 0.5 0.5") + txt(M, 24, "Registro de vuelos · Génesis Aviación", 8, false, "0.5 0.5 0.5"); });
     return pdfDoc(paginas);
   }
+  function aluPdf(a){
+    return vuelosPdf({ titulo: "Vuelos de " + a.nombre, filtro: filtroTexto(), f: a.f, h: a.h,
+      cols: [["#", 22, "r"], ["Fecha", 58], ["Avión", 62], ["Instructor", 140], ["Finalidad", 58], ["Ruta", 90], ["Horas", 42, "r"], ["Acum.", 43, "r"]],
+      vals: function(f, i, acc){ return [String(i + 1), fecha4(f.date), f.ac, f.inst, f.purpose, ruta(f), fmtH1(f.hours), fmtH1(acc)]; } });
+  }
+
+  // ---------- Vuelos por período (todos los alumnos, con descarga general) ----------
+  // Fechas propias (no usa el período de arriba); sí respeta los filtros de avión e instructor.
+  function perRango(){
+    var f = fromIso(state.perFrom), t = fromIso(state.perTo);
+    if (f && t && t < f){ var x = f; f = t; t = x; }
+    return [f, t];
+  }
+  function perVista(){
+    var ix = state.aluIdx || aluIndex(), A = ix.A, rg = perRango(), out = [];
+    var acSel = Object.keys(state.ac).filter(function(k){ return state.ac[k]; });
+    var hasta = rg[1] ? new Date(rg[1].getFullYear(), rg[1].getMonth(), rg[1].getDate() + 1) : null;
+    function ok(f){
+      if (rg[0] && f.date < rg[0]) return false;
+      if (hasta && f.date >= hasta) return false;
+      if (acSel.length && acSel.indexOf(f.ac) < 0) return false;
+      if (state.inst && f.inst !== state.inst) return false;
+      return true;
+    }
+    Object.keys(A).forEach(function(k){ A[k].f.forEach(function(f){ if (ok(f)) out.push(Object.assign({ alumno: A[k].nombre }, f)); }); });
+    // Vuelos sin piloto cargado: también entran (el índice de alumnos los deja afuera)
+    state.rows.forEach(function(r){ if (!ix.key(r.pilot) || /^sin nombre$/.test(ix.key(r.pilot))){
+      var f = { alumno: "Sin nombre", date: r.date, ac: r.ac, inst: r.inst, purpose: r.purpose, from: r.from, to: r.to, dep: r.dep, arr: r.arr, hours: r.hours };
+      if (ok(f)) out.push(f); } });
+    out.sort(function(x, y){ return x.date - y.date || x.alumno.localeCompare(y.alumno, "es"); });
+    var tx = (rg[0] ? "del " + fecha4(rg[0]) : "desde el inicio") + (rg[1] ? " al " + fecha4(rg[1]) : " a hoy");
+    if (acSel.length) tx += " · " + acSel.join(", ");
+    if (state.inst) tx += " · instructor " + state.inst;
+    return { f: out, h: out.reduce(function(t, x){ return t + x.hours; }, 0), tx: tx, rg: rg };
+  }
+  var PER_RAP = [["mes", "Este mes"], ["mesant", "Mes anterior"], ["anio", "Este año"], ["anioant", "Año anterior"]];
+  function perRapido(id){
+    var n = new Date(), y = n.getFullYear(), m = n.getMonth(), f, t;
+    if (id === "mes"){ f = new Date(y, m, 1); t = n; }
+    else if (id === "mesant"){ f = new Date(y, m - 1, 1); t = new Date(y, m, 0); }
+    else if (id === "anio"){ f = new Date(y, 0, 1); t = n; }
+    else { f = new Date(y - 1, 0, 1); t = new Date(y - 1, 11, 31); }
+    state.perFrom = isoDate(f); state.perTo = isoDate(t); state.perRap = id;
+  }
+  function renderPeriodo(){
+    if (!state.perFrom && !state.perTo) perRapido("mes");
+    $("per-from").value = state.perFrom || ""; $("per-to").value = state.perTo || "";
+    $("per-rap").innerHTML = PER_RAP.map(function(o){ return '<button type="button" class="chip" data-per="'+o[0]+'" aria-pressed="'+(state.perRap === o[0])+'">'+esc(o[1])+'</button>'; }).join("");
+    var v = perVista();
+    $("per-filtro").textContent = "Todos los vuelos y sesiones de simulador " + v.tx + ". Las fechas son propias de esta sección; el avión y el instructor se toman del filtro de arriba.";
+    $("per-xls").disabled = $("per-pdf").disabled = !v.f.length;
+    if (!v.f.length){ $("per-body").innerHTML = '<p class="sub">No hay vuelos en ese período.</p>'; return; }
+    var ps = aluProyectos(v), al = {}, ins = {};
+    v.f.forEach(function(f){ al[f.alumno] = 1; if (f.inst && f.inst !== "—") ins[f.inst] = 1; });
+    function k(t, x){ return '<div><span class="flabel">'+esc(t)+'</span><b class="num">'+x+'</b></div>'; }
+    $("per-body").innerHTML =
+      '<div class="alu-sum">' + k("Vuelos", fmtInt(v.f.length)) + k("Horas", fmtH1(v.h)) +
+        ps.map(function(p){ return k(proyectoNombre(p.p), fmtH1(p.h) + ' h'); }).join("") +
+        k("Alumnos", fmtInt(Object.keys(al).length)) + k("Instructores", fmtInt(Object.keys(ins).length)) + '</div>' +
+      '<div class="tbl alu-tbl"><table><thead><tr><th>#</th><th>Fecha</th><th>Alumno / piloto</th><th>Avión</th><th>Instructor</th><th>Finalidad</th><th>Ruta</th><th class="r">Horas</th><th class="r">Acumulado</th></tr></thead><tbody>' +
+      (function(){ var acc = 0; return v.f.map(function(f, i){ acc += f.hours;
+        return '<tr><td class="num sub">'+(i + 1)+'</td><td class="num">'+fmtDate(f.date)+'</td><td>'+esc(f.alumno)+'</td><td>'+(f.ac === "Simulador" ? 'Simulador' : '<span class="acdot" style="background:'+acColor(f.ac)+'"></span>'+esc(f.ac))+'</td><td>'+esc(f.inst)+'</td><td><span class="tag">'+esc(f.purpose)+'</span></td><td class="num">'+esc(ruta(f))+'</td><td class="r">'+fmtH1(f.hours)+'</td><td class="r sub">'+fmtH1(acc)+'</td></tr>'; }).join(""); })() +
+      '<tr class="tot"><td></td><td colspan="6"><b>Total · '+fmtInt(v.f.length)+' vuelos</b></td><td class="r"><b>'+fmtH1(v.h)+'</b></td><td></td></tr></tbody></table></div>';
+  }
+  function perTitulo(v){ return "Vuelos " + (v.rg[0] ? "del " + fecha4(v.rg[0]) : "desde el inicio") + (v.rg[1] ? " al " + fecha4(v.rg[1]) : " a hoy"); }
+  function perArchivo(v, ext){ return "Vuelos " + (v.rg[0] ? isoDate(v.rg[0]) : "inicio") + " a " + (v.rg[1] ? isoDate(v.rg[1]) : isoDate(new Date())) + "." + ext; }
+  function perExcel(v){
+    return vuelosExcel({ titulo: perTitulo(v), sub: "Filtro: " + v.tx + " · generado el " + fecha4(new Date()), f: v.f, h: v.h,
+      cab: ["Fecha", "Alumno / piloto", "Avión", "Instructor", "Finalidad", "Origen", "Destino"], anchos: [12, 26, 11, 24, 11, 9, 9],
+      celdas: function(f){ return [{ d: f.date }, f.alumno, f.ac, f.inst, f.purpose, f.from, f.to]; } });
+  }
+  function perPdf(v){
+    return vuelosPdf({ titulo: perTitulo(v), filtro: v.tx, f: v.f, h: v.h,
+      cols: [["#", 22, "r"], ["Fecha", 50], ["Alumno / piloto", 108], ["Avión", 46], ["Instructor", 98], ["Finalidad", 50], ["Ruta", 68], ["Horas", 34, "r"], ["Acum.", 39, "r"]],
+      vals: function(f, i, acc){ return [String(i + 1), fecha4(f.date), f.alumno, f.ac, f.inst, f.purpose, ruta(f), fmtH1(f.hours), fmtH1(acc)]; } });
+  }
+  $("per-rap").addEventListener("click", function(e){ var b = e.target.closest("[data-per]"); if (!b) return; perRapido(b.getAttribute("data-per")); renderPeriodo(); });
+  $("per-from").addEventListener("change", function(e){ state.perFrom = e.target.value; state.perRap = ""; renderPeriodo(); });
+  $("per-to").addEventListener("change", function(e){ state.perTo = e.target.value; state.perRap = ""; renderPeriodo(); });
+  $("per-xls").addEventListener("click", function(){ var v = perVista(); if (v.f.length) descargar(perExcel(v), perArchivo(v, "xlsx"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); });
+  $("per-pdf").addEventListener("click", function(){ var v = perVista(); if (v.f.length) descargar(perPdf(v), perArchivo(v, "pdf"), "application/pdf"); });
   $("f-alu").addEventListener("change", function(e){ state.alu = e.target.value; renderAlumno(); });
   $("alu-xls").addEventListener("click", function(){ var a = state.aluIdx && state.aluIdx.A[state.alu] && aluVista(state.aluIdx.A[state.alu]); if (a && a.f.length) descargar(aluExcel(a), aluArchivo(a, "xlsx"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); });
   $("alu-pdf").addEventListener("click", function(){ var a = state.aluIdx && state.aluIdx.A[state.alu] && aluVista(state.aluIdx.A[state.alu]); if (a && a.f.length) descargar(aluPdf(a), aluArchivo(a, "pdf"), "application/pdf"); });
