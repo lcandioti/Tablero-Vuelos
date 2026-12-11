@@ -336,8 +336,8 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
   var BASE = "GEZ";
   var MESES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
   var MESES_L = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-  var AC_ORDER = ["IQB","S091","FPJ","CMD"];
-  var AC_VAR = {IQB:"--s1",S091:"--s2",FPJ:"--s3",CMD:"--s4"};
+  var AC_ORDER = ["IQB","S091","FPJ","RYM","CMD"];
+  var AC_VAR = {IQB:"--s1",S091:"--s2",FPJ:"--s3",RYM:"--s4",CMD:"--s5"};
   // Proyección: un calendario de Google por avión (ids en Code.gs). Cada turno cuenta lo que dura, con un tope de 7 h por evento.
   var PROJ_DAYS = 180, EVENT_CAP = 7;
 
@@ -577,7 +577,8 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     var refs = [
       { name: "Prom. total", set: acs.slice(), stroke: "var(--fg)", dash: "", w: 1.75, op: 1 },
       { name: "Prom. C150", set: ["IQB","FPJ"], stroke: "var(--s1)", dash: "6 4", w: 1.5, op: .6 },
-      { name: "Prom. S091", set: ["S091"], stroke: "var(--s2)", dash: "6 4", w: 1.5, op: .6 }
+      { name: "Prom. S091", set: ["S091"], stroke: "var(--s2)", dash: "6 4", w: 1.5, op: .6 },
+      { name: "Prom. RYM", set: ["RYM"], stroke: "var(--s4)", dash: "6 4", w: 1.5, op: .6 }
     ].map(function(r){ var a = groupAvg(r.set); if (!a) return null; r.v = a.v; r.n = a.n; return r; }).filter(Boolean);
     if (refs.length){
       $("legend").innerHTML = legendHtml + refs.map(function(r){
@@ -771,7 +772,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
       return { v: (tot + ag) / ms.length, n: ms.length, ag: ag };
     }
     var all = aircraftList();
-    var groups = [["Total", all], ["C150 (IQB + FPJ)", ["IQB","FPJ"]], ["S091", ["S091"]]];
+    var groups = [["Total", all], ["C150 (IQB + FPJ)", ["IQB","FPJ"]], ["S091", ["S091"]], ["RYM", ["RYM"]]];
     // Meses de la ventana desde el mes en curso: ahí solo cuenta lo agendado, así que la
     // diferencia contra «hoy» no es una caída sino agenda sin cargar. En vez de un ▼ en rojo
     // se muestra qué porcentaje del ritmo actual ya está cubierto por vuelos + turnos.
@@ -1110,7 +1111,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     });
     // Saldo inicial cargado a mano (pestaña «Saldo inicial alumnos»): suma o resta horas pagas al arranque
     (state.ini || []).forEach(function(x){
-      var g = x[1] === "SIM" ? cfg.sim : x[1] === "C150" ? (cfg.byMat.IQB || cfg.byMat.FPJ) : cfg.byMat.S091; if (!g) return;
+      var g = x[1] === "SIM" ? cfg.sim : x[1] === "C150" ? (cfg.byMat.IQB || cfg.byMat.FPJ) : cfg.byMat[x[1]]; if (!g) return;
       var p = get(x[0]); if (!p) return;
       G(p, g).pag += Number(x[2]) || 0;
     });
