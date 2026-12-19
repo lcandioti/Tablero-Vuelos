@@ -590,8 +590,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     var hasProj = prows.length > 0;
     function sw(c, w, d){ return '<svg width="22" height="10" aria-hidden="true"><line x1="1" x2="21" y1="5" y2="5" stroke="'+c+'" stroke-width="'+w+'"'+(d ? ' stroke-dasharray="'+d+'"' : '')+'/></svg>'; }
     var legendHtml = lineas
-      ? '<span>'+sw("var(--fg)", 3)+'Total</span>' + acs.map(function(a){ return '<span>'+sw(acColor(a), 2.25)+esc(a)+'</span>'; }).join("") +
-        '<span>'+sw("var(--fg2)", 3)+'Realizado</span>' + (hasProj ? '<span>'+sw("var(--fg2)", 2, "5 4")+'Proyectado</span>' : '')
+      ? '<span>'+sw("var(--brand)", 3.5)+'Total realizado</span>' + (hasProj ? '<span>'+sw("var(--brand)", 2.5, "6 5")+'Total proyectado</span>' : '')
       : acs.map(function(a){ return '<span><i style="background:'+acColor(a)+'"></i>'+esc(a)+'</span>'; }).join("") +
         (hasProj ? '<span><i style="background:var(--fg2);opacity:.3;outline:1px dashed var(--fg2);outline-offset:-1px"></i>Agendado</span>' : '');
     $("legend").innerHTML = legendHtml;
@@ -608,6 +607,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
       { name: "Prom. S091", set: ["S091"], stroke: "var(--s2)", dash: "6 4", w: 1.5, op: .6 },
       { name: "Prom. RYM", set: ["RYM"], stroke: "var(--s4)", dash: "6 4", w: 1.5, op: .6 }
     ].map(function(r){ var a = groupAvg(r.set); if (!a) return null; r.v = a.v; r.n = a.n; return r; }).filter(Boolean);
+    if (lineas) refs = [];   // en líneas: solo el total
     if (refs.length){
       $("legend").innerHTML = legendHtml + refs.map(function(r){
         return '<span title="Promedio sobre '+r.n+' meses completos"><svg width="22" height="10" aria-hidden="true"><line x1="1" x2="21" y1="5" y2="5" stroke="'+r.stroke+'" stroke-width="'+r.w+'" stroke-dasharray="'+r.dash+'" opacity="'+r.op+'"/></svg>'+r.name+' <b class="num">'+fmtH(r.v)+' h</b></span>';
@@ -684,15 +684,11 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
         });
         return out;
       }
-      acs.forEach(function(a){
-        var real = ks.map(function(k){ return data[k][a] || 0; }), proy = ks.map(function(k, i){ return i <= ult ? real[i] : real[i] + (pdata[k][a] || 0); });
-        if (real.concat(proy).some(function(v){ return v > 0; })) s += serie(real, proy, acColor(a), 2.25, false);
-      });
-      s += serie(totals, ks.map(function(k, i){ return i <= ult ? totals[i] : grand[i]; }), "var(--fg)", 3.5, true);
+      s += serie(totals, ks.map(function(k, i){ return i <= ult ? totals[i] : grand[i]; }), "var(--brand)", 3.5, true);
       // Mes en curso: lo volado hasta hoy, para comparar con la proyección
       var ic = ks.indexOf(curK);
       if (ic >= 0 && ptotals[ic] && totals[ic] > 0)
-        s += '<circle cx="'+X(ic)+'" cy="'+y(totals[ic])+'" r="3.5" fill="var(--fg)" stroke="var(--surface)" stroke-width="1.5"/><text x="'+(X(ic)+7)+'" y="'+(y(totals[ic])+4)+'" font-size="10" fill="var(--muted)" font-family="var(--f-mono)" paint-order="stroke" stroke="var(--surface)" stroke-width="3">'+Math.round(totals[ic])+' volado</text>';
+        s += '<circle cx="'+X(ic)+'" cy="'+y(totals[ic])+'" r="3.5" fill="var(--brand)" stroke="var(--surface)" stroke-width="1.5"/><text x="'+(X(ic)+7)+'" y="'+(y(totals[ic])+4)+'" font-size="10" fill="var(--muted)" font-family="var(--f-mono)" paint-order="stroke" stroke="var(--surface)" stroke-width="3">'+Math.round(totals[ic])+' volado</text>';
     }
     s += hits + '</svg>';
     box.innerHTML = s;
