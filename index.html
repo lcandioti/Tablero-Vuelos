@@ -1116,6 +1116,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     (state.pagos || []).forEach(function(x){
       var d = parseDate(x[0]); if (!d || d < cfg.desde) return;
       if (/lts|litro/i.test(String(x[4]))) return;
+      if (/lts|litro/i.test(String(x[4]))) return;   // venta de combustible, no son horas
       var h = parseHours(x[4]); if (!(h > 0) || h > 150) return;
       var g = grupoDe(cfg, x[3], x[2]); if (!g) return;
       var p = get(x[1]); if (!p) return;
