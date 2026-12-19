@@ -325,16 +325,6 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
         <div class="kpis" id="c-inst-kpis"></div>
         <div class="tbl" id="c-inst"></div>
       </section>
-      <section class="panel" aria-labelledby="h-cpag">
-        <div class="phead"><h2 id="h-cpag">Pagos de alumnos</h2>
-          <div class="mhead"><label class="mfilter"><span class="flabel">Mostrar</span>
-            <select class="sel" id="c-ver"><option value="deben">Deben</option><option value="favor">Saldo a favor</option><option value="todos">Todos</option></select></label></div>
-        </div>
-        <div class="kpis" id="c-pag-kpis"></div>
-        <div class="tbl" id="c-alumnos"></div>
-        <h3 class="csub">Vuelos sin pago registrado</h3>
-        <div class="tbl" id="c-pend"></div>
-      </section>
       <p class="sub" id="c-nota"></p>
     </div>
   </div>
@@ -1082,107 +1072,13 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
       '<td class="r"></td><td class="r"><b>'+num0(tot.hon)+'</b></td><td class="r"><b>'+num0(tot.viat)+'</b></td><td class="r"><b>'+num0(tot.hon + tot.viat)+'</b></td></tr></tbody></table>';
   }
 
-  // ----- Pagos de alumnos -----
-  // Las horas pagadas de cada alumno (por tipo de avión) se van usando contra sus vuelos en orden de fecha.
-  function pagosAlumnos(cfg){
-    var instKeys = {}; Object.keys(cfg.inst).forEach(function(k){ instKeys[k] = 1; }); Object.keys(cfg.excl).forEach(function(k){ instKeys[k] = 1; });
-    var all = [];
-    state.rows.forEach(function(r){ all.push(r.pilot); });
-    (state.sim || []).forEach(function(s){ all.push(s[1]); });
-    (state.pagos || []).forEach(function(p){ all.push(p[1]); });
-    (state.ini || []).forEach(function(p){ all.push(p[0]); });
-    var key = nameIndex(all), P = {};
-    function get(n){
-      var k = key(n); if (!k || instKeys[k] || /^(sin nombre|n a|na)$/.test(k)) return null;
-      var p = P[k] || (P[k] = { k: k, nombres: {}, g: {}, ultVuelo: null, ultPago: null });
-      p.nombres[clean(n)] = (p.nombres[clean(n)] || 0) + 1;
-      return p;
-    }
-    function G(p, g){ return p.g[g.nombre] || (p.g[g.nombre] = { pag: 0, vuelos: [], grupo: g }); }
-    state.rows.forEach(function(r){
-      if (r.date < cfg.desde) return;
-      var g = cfg.byMat[r.ac]; if (!g) return;
-      var p = get(r.pilot); if (!p) return;
-      G(p, g).vuelos.push({ date: r.date, h: r.hours, ac: r.ac, inst: r.inst });
-      if (!p.ultVuelo || r.date > p.ultVuelo) p.ultVuelo = r.date;
-    });
-    (state.sim || []).forEach(function(s){
-      var d = parseDate(s[0]); if (!d || d < cfg.desde || !cfg.sim) return;
-      var h = parseHours(s[4]); if (!(h > 0 && h <= 12)) return;
-      var p = get(s[1]); if (!p) return;
-      G(p, cfg.sim).vuelos.push({ date: d, h: h, ac: "SIM", inst: clean(s[3]) });
-      if (!p.ultVuelo || d > p.ultVuelo) p.ultVuelo = d;
-    });
-    (state.pagos || []).forEach(function(x){
-      var d = parseDate(x[0]); if (!d || d < cfg.desde) return;
-      if (/lts|litro/i.test(String(x[4]))) return;
-      if (/lts|litro/i.test(String(x[4]))) return;   // venta de combustible, no son horas
-      var h = parseHours(x[4]); if (!(h > 0) || h > 150) return;
-      var g = grupoDe(cfg, x[3], x[2]); if (!g) return;
-      var p = get(x[1]); if (!p) return;
-      G(p, g).pag += h;
-      if (!p.ultPago || d > p.ultPago) p.ultPago = d;
-    });
-    // Saldo inicial cargado a mano (pestaña «Saldo inicial alumnos»): suma o resta horas pagas al arranque
-    (state.ini || []).forEach(function(x){
-      var g = x[1] === "SIM" ? cfg.sim : x[1] === "C150" ? (cfg.byMat.IQB || cfg.byMat.FPJ) : cfg.byMat[x[1]]; if (!g) return;
-      var p = get(x[0]); if (!p) return;
-      G(p, g).pag += Number(x[2]) || 0;
-    });
-    var pend = [];
-    var alumnos = Object.keys(P).map(function(k){
-      var p = P[k], valor = 0, sal = {};
-      Object.keys(p.g).forEach(function(gn){
-        var x = p.g[gn], resto = x.pag;
-        x.vuelos.sort(function(a,b){ return a.date - b.date; });
-        x.vuelos.forEach(function(v){
-          var cubre = Math.min(v.h, Math.max(0, resto)); resto -= v.h;
-          var falta = Math.round((v.h - cubre) * 10) / 10;
-          if (falta > 0) pend.push({ date: v.date, alumno: p, ac: v.ac, grupo: x.grupo, h: falta, total: v.h, inst: v.inst });
-        });
-        var s = Math.round((x.pag - x.vuelos.reduce(function(t, v){ return t + v.h; }, 0)) * 10) / 10;
-        sal[gn] = s; valor += s * x.grupo.tarifa;
-      });
-      var ns = Object.keys(p.nombres).sort(function(a,b){ return p.nombres[b] - p.nombres[a]; });
-      p.nombre = ns[0];
-      return { nombre: ns[0], otros: ns.slice(1).filter(function(n){ return nrm(n) !== nrm(ns[0]); }), sal: sal, valor: valor, ultVuelo: p.ultVuelo, ultPago: p.ultPago };
-    });
-    pend.sort(function(a,b){ return b.date - a.date; });
-    return { alumnos: alumnos, pend: pend };
-  }
-  function renderPagos(cfg){
-    var r = pagosAlumnos(cfg), grupos = cfg.grupos;
-    var deben = r.alumnos.filter(function(a){ return a.valor < -1; }), favor = r.alumnos.filter(function(a){ return a.valor > 1; });
-    var debe$ = -deben.reduce(function(t, a){ return t + a.valor; }, 0), favor$ = favor.reduce(function(t, a){ return t + a.valor; }, 0);
-    var hace30 = new Date(Date.now() - 30 * 864e5), p30 = r.pend.filter(function(v){ return v.date >= hace30; });
-    function k(t, v, d, cls){ return '<div class="kpi"><span class="k">'+esc(t)+'</span><span class="v num'+(cls?' '+cls:'')+'">'+v+'</span><span class="d">'+d+'</span></div>'; }
-    $("c-pag-kpis").innerHTML =
-      k("Pendiente de cobro", money(debe$), fmtInt(deben.length) + " alumnos con vuelos sin pago registrado desde el " + fmtDate(cfg.desde), "down") +
-      k("Saldo a favor de alumnos", money(favor$), fmtInt(favor.length) + " alumnos con horas pagadas sin volar") +
-      k("Vuelos pendientes (30 días)", fmtInt(p30.length), hrs1(p30.reduce(function(t, v){ return t + v.h; }, 0)) + " h sin pago registrado") +
-      k("Tarifas usadas", grupos.map(function(g){ return '<span class="tarifa">'+esc(g.nombre)+' '+money(g.tarifa)+'</span>'; }).join(""), "Por hora · se cambian en la pestaña Tarifas");
-    var ver = state.ctrlVer || "deben";
-    var lista = ver === "deben" ? deben.sort(function(a,b){ return a.valor - b.valor; }) : ver === "favor" ? favor.sort(function(a,b){ return b.valor - a.valor; }) : r.alumnos.slice().sort(function(a,b){ return a.valor - b.valor; });
-    var show = state.ctrlAll ? lista : lista.slice(0, 25);
-    $("c-alumnos").innerHTML = lista.length ? '<table><thead><tr><th>Alumno</th>' + grupos.map(function(g){ return '<th class="r">'+esc(g.nombre)+' (h)</th>'; }).join("") +
-      '<th class="r">Saldo en $</th><th>Último vuelo</th><th>Último pago</th></tr></thead><tbody>' +
-      show.map(function(a){
-        return '<tr><td>'+esc(a.nombre)+(a.otros.length ? '<span class="obs">También: '+esc(a.otros.join(", "))+'</span>' : '')+'</td>' + grupos.map(function(g){ var s = a.sal[g.nombre]; return '<td class="r '+(s > 0 ? 'up' : s < 0 ? 'down' : '')+'">'+(s ? (s > 0 ? '+' : '−') + hrs1(Math.abs(s)) : '—')+'</td>'; }).join("") +
-          '<td class="r '+(a.valor >= 0 ? 'up' : 'down')+'"><b>'+(a.valor < 0 ? '−' : '+')+money(Math.abs(a.valor))+'</b></td><td class="num">'+(a.ultVuelo ? fmtDate(a.ultVuelo) : '—')+'</td><td class="num">'+(a.ultPago ? fmtDate(a.ultPago) : '—')+'</td></tr>';
-      }).join("") + '</tbody></table>' + (lista.length > 25 ? '<p style="margin:8px 0 0"><button class="link" type="button" id="c-more">'+(state.ctrlAll ? 'Ver solo los primeros 25' : 'Ver todos ('+lista.length+')')+'</button></p>' : '') : '<p class="sub">Nadie en esta categoría.</p>';
-    var pv = r.pend.slice(0, 40);
-    $("c-pend").innerHTML = pv.length ? '<table><thead><tr><th>Fecha</th><th>Alumno</th><th>Avión</th><th>Instructor</th><th class="r">Horas sin pago</th><th class="r">Valor</th></tr></thead><tbody>' +
-      pv.map(function(v){ return '<tr><td class="num">'+fmtDate(v.date)+'</td><td>'+esc(v.alumno.nombre)+'</td><td>'+(v.ac === "SIM" ? 'Simulador' : '<span class="acdot" style="background:'+acColor(v.ac)+'"></span>'+esc(v.ac))+'</td><td>'+esc(v.inst || '—')+'</td><td class="r">'+hrs1(v.h)+(v.h < v.total ? ' <span class="sub">de '+hrs1(v.total)+'</span>' : '')+'</td><td class="r">'+money(v.h * v.grupo.tarifa)+'</td></tr>'; }).join("") +
-      '</tbody></table>' : '<p class="sub">No hay vuelos sin pago registrado.</p>';
-  }
   function renderControles(){
     var cfg = ctrlConfig();
     $("c-nocfg").hidden = !!cfg;
     $("c-body").hidden = !cfg;
     if (!cfg || !state.rows) return;
     renderInstructores(cfg);
-    renderPagos(cfg);
-    $("c-nota").innerHTML = 'Pagos: las horas abonadas en «Ingresos», más el saldo inicial de la pestaña «Saldo inicial alumnos», se usan contra los vuelos de cada alumno en orden de fecha, por tipo de avión, desde el '+fmtDate(cfg.desde)+'. «Saldo en $» suma los tipos de avión a la tarifa actual, así que si alguien pagó un avión y voló otro se compensa. No se controla el pago de los instructores ni de las personas de la lista «No controlar pagos de» de la pestaña Tarifas. Honorarios: horas del mes × (% de la tarifa del avión, o el valor fijo del instructor) + viático por cada día con vuelos en avión.';
+    $("c-nota").innerHTML = 'El control de pagos y saldos de alumnos está en el tablero de Finanzas («Análisis Alumnos»). Honorarios: horas del mes × (% de la tarifa del avión, o el valor fijo del instructor) + viático por cada día con vuelos en avión.';
   }
 
   // ---------- Fondo claro / oscuro (se guarda en este navegador) ----------
@@ -1648,7 +1544,6 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     if (e.target.id === "c-more"){ state.ctrlAll = !state.ctrlAll; renderControles(); }
   });
   document.addEventListener("change", function(e){ if (e.target.id === "c-mes-sel"){ state.ctrlMes = +e.target.value; renderControles(); } });
-  $("c-ver").addEventListener("change", function(e){ state.ctrlVer = e.target.value; state.ctrlAll = false; renderControles(); });
   $("f-inst").addEventListener("change", function(e){ state.inst = e.target.value; render(); });
   $("toggle-table").addEventListener("click", function(){ state.showTable = !state.showTable; render(); });
   var rt; window.addEventListener("resize", function(){ clearTimeout(rt); rt = setTimeout(render, 150); });
