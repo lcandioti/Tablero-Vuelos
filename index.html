@@ -251,6 +251,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
   <section class="panel" aria-labelledby="h-month">
     <div class="phead">
       <h2 id="h-month">Horas por mes y avión</h2>
+      <div class="chips" id="chart-tipo" role="group" aria-label="Tipo de gráfico"><button type="button" class="chip" data-tipo="barras">Barras</button><button type="button" class="chip" data-tipo="lineas">Líneas</button></div>
       <div class="legend" id="legend"></div>
     </div>
     <div class="chartbox" id="chart"></div>
@@ -574,7 +575,10 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     for (var d = new Date(start); d <= end; d = new Date(d.getFullYear(), d.getMonth()+1, 1)) ks.push(monthKey(d));
     return ks;
   }
+  function chartTipo(){ if (!state.chartTipo){ try { state.chartTipo = localStorage.getItem("gen-chart-tipo") || "barras"; } catch(e) { state.chartTipo = "barras"; } } return state.chartTipo; }
   function renderChart(rows){
+    var lineas = chartTipo() === "lineas";
+    document.querySelectorAll("#chart-tipo [data-tipo]").forEach(function(b){ b.setAttribute("aria-pressed", String(b.getAttribute("data-tipo") === state.chartTipo)); });
     var acs = aircraftList().filter(function(a){ return rows.some(function(r){ return r.ac === a; }); });
     var ks = monthSpan(rows);
     var data = {}; ks.forEach(function(k){ data[k] = {}; });
@@ -584,8 +588,12 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     prows.forEach(function(r){ var k = monthKey(r.date); if (pdata[k]) pdata[k][r.ac] = (pdata[k][r.ac]||0) + r.hours; });
     prows.forEach(function(r){ if (acs.indexOf(r.ac) < 0) acs.push(r.ac); });
     var hasProj = prows.length > 0;
-    var legendHtml = acs.map(function(a){ return '<span><i style="background:'+acColor(a)+'"></i>'+esc(a)+'</span>'; }).join("") +
-      (hasProj ? '<span><i style="background:var(--fg2);opacity:.3;outline:1px dashed var(--fg2);outline-offset:-1px"></i>Agendado</span>' : '');
+    function sw(c, w, d){ return '<svg width="22" height="10" aria-hidden="true"><line x1="1" x2="21" y1="5" y2="5" stroke="'+c+'" stroke-width="'+w+'"'+(d ? ' stroke-dasharray="'+d+'"' : '')+'/></svg>'; }
+    var legendHtml = lineas
+      ? '<span>'+sw("var(--fg)", 3)+'Total</span>' + acs.map(function(a){ return '<span>'+sw(acColor(a), 2.25)+esc(a)+'</span>'; }).join("") +
+        '<span>'+sw("var(--fg2)", 3)+'Realizado</span>' + (hasProj ? '<span>'+sw("var(--fg2)", 2, "5 4")+'Proyectado</span>' : '')
+      : acs.map(function(a){ return '<span><i style="background:'+acColor(a)+'"></i>'+esc(a)+'</span>'; }).join("") +
+        (hasProj ? '<span><i style="background:var(--fg2);opacity:.3;outline:1px dashed var(--fg2);outline-offset:-1px"></i>Agendado</span>' : '');
     $("legend").innerHTML = legendHtml;
     if (!ks.length || (!rows.length && !hasProj)){ $("chart").innerHTML = '<p class="sub">No hay vuelos con estos filtros.</p>'; $("month-table").innerHTML=""; return; }
     // Líneas de referencia: promedio mensual sobre meses completos del período (sin el mes en curso),
@@ -622,7 +630,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     var every = Math.ceil(ks.length / Math.max(1, Math.floor(iw/46))), hits = '';
     ks.forEach(function(k,i){
       var cx = m.l + bw*i + bw/2, x = cx - barW/2, acc = 0;
-      var segs = acs.filter(function(a){ return data[k][a]; });
+      var segs = lineas ? [] : acs.filter(function(a){ return data[k][a]; });
       segs.forEach(function(a, j){
         var v = data[k][a], y0 = y(acc), y1 = y(acc+v), h = Math.max(0, y0-y1-(j<segs.length-1||acc>0?0:0));
         var gap = j > 0 ? 2 : 0;
@@ -637,13 +645,13 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
         acc += v;
       });
       // horas agendadas: mismo color del avión, translúcido y con borde punteado, encima de lo volado
-      acs.filter(function(a){ return pdata[k][a]; }).forEach(function(a){
+      if (!lineas) acs.filter(function(a){ return pdata[k][a]; }).forEach(function(a){
         var v = pdata[k][a], y0 = y(acc), y1 = y(acc+v), gap = acc > 0 ? 2 : 0, hh = Math.max(0.5, y0 - y1 - gap);
         s += '<rect class="seg" data-k="'+k+'" x="'+(x+0.5)+'" y="'+(y1+0.5)+'" width="'+(barW-1)+'" height="'+Math.max(0.5,hh-1)+'" rx="2" fill="'+acColor(a)+'" fill-opacity=".28" stroke="'+acColor(a)+'" stroke-width="1" stroke-dasharray="3 2"/>';
         acc += v;
       });
       if (grand[i] > 0 && (ks.length <= 24 || i === ks.length-1 || grand[i] === max))
-        s += '<text x="'+cx+'" y="'+(y(grand[i])-6)+'" text-anchor="middle" font-size="10.5" fill="var(--fg2)" font-family="var(--f-mono)">'+(ptotals[i] ? '~' : '')+Math.round(grand[i])+'</text>';
+        s += '<text x="'+cx+'" y="'+(y(grand[i])-(lineas ? 10 : 6))+'" text-anchor="middle" font-size="10.5" fill="var(--fg2)" font-family="var(--f-mono)"'+(lineas ? ' paint-order="stroke" stroke="var(--surface)" stroke-width="3"' : '')+'>'+(ptotals[i] ? '~' : '')+Math.round(grand[i])+'</text>';
       if (i % every === 0 || i === ks.length-1)
         s += '<text x="'+cx+'" y="'+(H-m.b+16)+'" text-anchor="middle" font-size="11" fill="var(--'+(i===ks.length-1?'fg':'muted')+')" font-family="var(--f-mono)">'+monthLabel(k)+'</text>';
       hits += '<rect class="hit" data-i="'+i+'" x="'+(m.l+bw*i)+'" y="'+m.t+'" width="'+bw+'" height="'+ih+'" fill="transparent"/>';
@@ -659,6 +667,33 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
     labs.forEach(function(l){
       s += '<text x="'+(W-m.r+6)+'" y="'+(l.y+4)+'" font-size="10.5" fill="var(--fg2)" font-family="var(--f-mono)">'+fmtH(l.r.v)+'</text>';
     });
+    if (lineas){
+      // Realizado: meses ya cerrados, trazo grueso. Proyectado (mes en curso con lo agendado y meses futuros): punteado.
+      var curK = monthKey(new Date()), ult = -1;
+      ks.forEach(function(k, i){ if (k < curK) ult = i; });
+      var X = function(i){ return m.l + bw*i + bw/2; };
+      function path(vals, desde, hasta){ var d = ""; for (var i = desde; i <= hasta; i++) d += (i === desde ? "M" : "L") + X(i).toFixed(1) + "," + y(vals[i]).toFixed(1); return d; }
+      function serie(real, proy, color, w, puntos){
+        var out = "";
+        if (ult >= 1) out += '<path d="'+path(real, 0, ult)+'" fill="none" stroke="'+color+'" stroke-width="'+w+'" stroke-linejoin="round" stroke-linecap="round"/>';
+        if (ult < ks.length - 1) out += '<path d="'+path(proy, Math.max(0, ult), ks.length - 1)+'" fill="none" stroke="'+color+'" stroke-width="'+Math.max(1.5, w - 0.75)+'" stroke-dasharray="6 5" stroke-linecap="round"/>';
+        if (puntos) ks.forEach(function(k, i){
+          var v = i <= ult ? real[i] : proy[i];
+          out += i <= ult ? '<circle cx="'+X(i)+'" cy="'+y(v)+'" r="3.5" fill="'+color+'" stroke="var(--surface)" stroke-width="1.5"/>'
+                          : '<circle cx="'+X(i)+'" cy="'+y(v)+'" r="3.5" fill="var(--surface)" stroke="'+color+'" stroke-width="1.75"/>';
+        });
+        return out;
+      }
+      acs.forEach(function(a){
+        var real = ks.map(function(k){ return data[k][a] || 0; }), proy = ks.map(function(k, i){ return i <= ult ? real[i] : real[i] + (pdata[k][a] || 0); });
+        if (real.concat(proy).some(function(v){ return v > 0; })) s += serie(real, proy, acColor(a), 2.25, false);
+      });
+      s += serie(totals, ks.map(function(k, i){ return i <= ult ? totals[i] : grand[i]; }), "var(--fg)", 3.5, true);
+      // Mes en curso: lo volado hasta hoy, para comparar con la proyección
+      var ic = ks.indexOf(curK);
+      if (ic >= 0 && ptotals[ic] && totals[ic] > 0)
+        s += '<circle cx="'+X(ic)+'" cy="'+y(totals[ic])+'" r="3.5" fill="var(--fg)" stroke="var(--surface)" stroke-width="1.5"/><text x="'+(X(ic)+7)+'" y="'+(y(totals[ic])+4)+'" font-size="10" fill="var(--muted)" font-family="var(--f-mono)" paint-order="stroke" stroke="var(--surface)" stroke-width="3">'+Math.round(totals[ic])+' volado</text>';
+    }
     s += hits + '</svg>';
     box.innerHTML = s;
     if (box.scrollWidth > box.clientWidth) box.scrollLeft = box.scrollWidth;
@@ -1231,6 +1266,7 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
   // ---------- Fondo claro / oscuro (se guarda en este navegador) ----------
   function temaActual(){ var t = document.documentElement.getAttribute("data-theme"); return t || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }
   function pintarTema(){ $("tema").textContent = temaActual() === "dark" ? "Fondo claro" : "Fondo oscuro"; }
+  $("chart-tipo").addEventListener("click", function(e){ var b = e.target.closest("[data-tipo]"); if (!b) return; state.chartTipo = b.getAttribute("data-tipo"); try { localStorage.setItem("gen-chart-tipo", state.chartTipo); } catch(e2) {} render(); });
   $("c-dias").addEventListener("change", function(e){ state.ctrlDias = e.target.value; renderControles(); });
   $("tema").addEventListener("click", function(){
     var t = temaActual() === "dark" ? "light" : "dark";
