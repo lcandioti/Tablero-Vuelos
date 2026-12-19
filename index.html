@@ -325,6 +325,23 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
         <div class="kpis" id="c-inst-kpis"></div>
         <div class="tbl" id="c-inst"></div>
       </section>
+      <section class="panel" aria-labelledby="h-cpend">
+        <div class="phead"><h2 id="h-cpend">Vuelos sin pago registrado</h2><span class="sub" id="c-pend-res"></span></div>
+        <div class="tbl alu-tbl" id="c-pend"></div>
+      </section>
+      <section class="panel" aria-labelledby="h-cina">
+        <div class="phead"><h2 id="h-cina">Alumnos que dejaron de volar</h2>
+          <div class="mhead"><label class="mfilter"><span class="flabel">Sin volar hace más de</span>
+            <select class="sel" id="c-dias"><option value="30">30 días</option><option value="60">60 días</option><option value="90">90 días</option></select></label></div>
+        </div>
+        <p class="sub" style="margin:0">Alumnos que volaron al menos 3 veces en el último año y no vuelven a volar desde hace un tiempo. Sirve para llamarlos antes de perderlos.</p>
+        <div class="tbl alu-tbl" id="c-ina"></div>
+      </section>
+      <section class="panel" aria-labelledby="h-ccar">
+        <div class="phead"><h2 id="h-ccar">Control de carga</h2><span class="sub" id="c-car-res"></span></div>
+        <p class="sub" style="margin:0">Datos de la pestaña «Vuelo» que conviene revisar o corregir en la planilla, desde el inicio del cruce de pagos.</p>
+        <div class="tbl alu-tbl" id="c-car"></div>
+      </section>
       <p class="sub" id="c-nota"></p>
     </div>
   </div>
@@ -1072,18 +1089,149 @@ h3.csub{font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-tran
       '<td class="r"></td><td class="r"><b>'+num0(tot.hon)+'</b></td><td class="r"><b>'+num0(tot.viat)+'</b></td><td class="r"><b>'+num0(tot.hon + tot.viat)+'</b></td></tr></tbody></table>';
   }
 
+  // ----- Pagos de alumnos -----
+  // Las horas pagadas de cada alumno (por tipo de avión) se van usando contra sus vuelos en orden de fecha.
+  function pagosAlumnos(cfg){
+    var instKeys = {}; Object.keys(cfg.inst).forEach(function(k){ instKeys[k] = 1; }); Object.keys(cfg.excl).forEach(function(k){ instKeys[k] = 1; });
+    var all = [];
+    state.rows.forEach(function(r){ all.push(r.pilot); });
+    (state.sim || []).forEach(function(s){ all.push(s[1]); });
+    (state.pagos || []).forEach(function(p){ all.push(p[1]); });
+    (state.ini || []).forEach(function(p){ all.push(p[0]); });
+    var key = nameIndex(all), P = {};
+    function get(n){
+      var k = key(n); if (!k || instKeys[k] || /^(sin nombre|n a|na)$/.test(k)) return null;
+      var p = P[k] || (P[k] = { k: k, nombres: {}, g: {}, ultVuelo: null, ultPago: null });
+      p.nombres[clean(n)] = (p.nombres[clean(n)] || 0) + 1;
+      return p;
+    }
+    function G(p, g){ return p.g[g.nombre] || (p.g[g.nombre] = { pag: 0, vuelos: [], grupo: g }); }
+    state.rows.forEach(function(r){
+      if (r.date < cfg.desde) return;
+      var g = cfg.byMat[r.ac]; if (!g) return;
+      var p = get(r.pilot); if (!p) return;
+      G(p, g).vuelos.push({ date: r.date, h: r.hours, ac: r.ac, inst: r.inst });
+      if (!p.ultVuelo || r.date > p.ultVuelo) p.ultVuelo = r.date;
+    });
+    (state.sim || []).forEach(function(s){
+      var d = parseDate(s[0]); if (!d || d < cfg.desde || !cfg.sim) return;
+      var h = parseHours(s[4]); if (!(h > 0 && h <= 12)) return;
+      var p = get(s[1]); if (!p) return;
+      G(p, cfg.sim).vuelos.push({ date: d, h: h, ac: "SIM", inst: clean(s[3]) });
+      if (!p.ultVuelo || d > p.ultVuelo) p.ultVuelo = d;
+    });
+    (state.pagos || []).forEach(function(x){
+      var d = parseDate(x[0]); if (!d || d < cfg.desde) return;
+      if (/lts|litro/i.test(String(x[4]))) return;   // venta de combustible, no son horas
+      var h = parseHours(x[4]); if (!(h > 0) || h > 150) return;
+      var g = grupoDe(cfg, x[3], x[2]); if (!g) return;
+      var p = get(x[1]); if (!p) return;
+      G(p, g).pag += h;
+      if (!p.ultPago || d > p.ultPago) p.ultPago = d;
+    });
+    // Saldo inicial cargado a mano (pestaña «Saldo inicial alumnos»): suma o resta horas pagas al arranque
+    (state.ini || []).forEach(function(x){
+      var g = x[1] === "SIM" ? cfg.sim : x[1] === "C150" ? (cfg.byMat.IQB || cfg.byMat.FPJ) : cfg.byMat[x[1]]; if (!g) return;
+      var p = get(x[0]); if (!p) return;
+      G(p, g).pag += Number(x[2]) || 0;
+    });
+    var pend = [];
+    var alumnos = Object.keys(P).map(function(k){
+      var p = P[k], valor = 0, sal = {};
+      Object.keys(p.g).forEach(function(gn){
+        var x = p.g[gn], resto = x.pag;
+        x.vuelos.sort(function(a,b){ return a.date - b.date; });
+        x.vuelos.forEach(function(v){
+          var cubre = Math.min(v.h, Math.max(0, resto)); resto -= v.h;
+          var falta = Math.round((v.h - cubre) * 10) / 10;
+          if (falta > 0) pend.push({ date: v.date, alumno: p, ac: v.ac, grupo: x.grupo, h: falta, total: v.h, inst: v.inst });
+        });
+        var s = Math.round((x.pag - x.vuelos.reduce(function(t, v){ return t + v.h; }, 0)) * 10) / 10;
+        sal[gn] = s; valor += s * x.grupo.tarifa;
+      });
+      var ns = Object.keys(p.nombres).sort(function(a,b){ return p.nombres[b] - p.nombres[a]; });
+      p.nombre = ns[0];
+      return { nombre: ns[0], otros: ns.slice(1).filter(function(n){ return nrm(n) !== nrm(ns[0]); }), sal: sal, valor: valor, ultVuelo: p.ultVuelo, ultPago: p.ultPago };
+    });
+    pend.sort(function(a,b){ return b.date - a.date; });
+    return { alumnos: alumnos, pend: pend };
+  }
+  function renderPend(cfg){
+    var pend = pagosAlumnos(cfg).pend, h = pend.reduce(function(t, v){ return t + v.h; }, 0);
+    var hace30 = new Date(Date.now() - 30 * 864e5), p30 = pend.filter(function(v){ return v.date >= hace30; });
+    $("c-pend-res").textContent = fmtInt(pend.length) + " vuelos · " + hrs1(h) + " h desde el " + fmtDate(cfg.desde) + " · últimos 30 días: " + fmtInt(p30.length) + " vuelos, " + hrs1(p30.reduce(function(t, v){ return t + v.h; }, 0)) + " h";
+    $("c-pend").innerHTML = pend.length ? '<table><thead><tr><th>Fecha</th><th>Alumno</th><th>Avión</th><th>Instructor</th><th class="r">Horas sin pago</th></tr></thead><tbody>' +
+      pend.map(function(v){ return '<tr><td class="num">'+fmtDate(v.date)+'</td><td>'+esc(v.alumno.nombre)+'</td><td>'+(v.ac === "SIM" ? 'Simulador' : '<span class="acdot" style="background:'+acColor(v.ac)+'"></span>'+esc(v.ac))+'</td><td>'+esc(v.inst || '—')+'</td><td class="r">'+hrs1(v.h)+(v.h < v.total ? ' <span class="sub">de '+hrs1(v.total)+'</span>' : '')+'</td></tr>'; }).join("") +
+      '</tbody></table>' : '<p class="sub">No hay vuelos sin pago registrado.</p>';
+  }
+
+  // ----- Alumnos que dejaron de volar -----
+  function renderInactivos(cfg){
+    var dias = Number(state.ctrlDias) || 30, hoy = new Date(), hace1a = new Date(hoy.getTime() - 365 * 864e5);
+    var noAl = {}; Object.keys(cfg.inst).forEach(function(k){ noAl[k] = 1; }); Object.keys(cfg.excl).forEach(function(k){ noAl[k] = 1; });
+    var key = nameIndex(state.rows.map(function(r){ return r.pilot; }).concat(state.rows.map(function(r){ return r.inst; })));
+    var instK = {}; state.rows.forEach(function(r){ var k = key(r.inst); if (k) instK[k] = 1; });
+    var P = {};
+    state.rows.forEach(function(r){
+      if (r.date < hace1a) return;
+      var k = key(r.pilot); if (!k || noAl[k] || instK[k] || /^(sin nombre|n a|na)$/.test(k)) return;
+      var p = P[k] || (P[k] = { n: {}, vuelos: 0, h: 0, ult: null, ac: {}, inst: {} });
+      p.n[r.pilot] = (p.n[r.pilot] || 0) + 1; p.vuelos++; p.h += r.hours;
+      if (!p.ult || r.date > p.ult){ p.ult = r.date; }
+      p.ac[r.ac] = (p.ac[r.ac] || 0) + 1; if (r.inst !== "Sin instructor") p.inst[r.inst] = (p.inst[r.inst] || 0) + 1;
+    });
+    function top(o){ return Object.keys(o).sort(function(a, b){ return o[b] - o[a]; })[0] || "—"; }
+    var list = Object.keys(P).map(function(k){ var p = P[k]; return { nombre: top(p.n), ult: p.ult, d: Math.floor((hoy - p.ult) / 864e5), vuelos: p.vuelos, h: p.h, ac: top(p.ac), inst: top(p.inst) }; })
+      .filter(function(a){ return a.vuelos >= 3 && a.d > dias; }).sort(function(a, b){ return a.d - b.d; });
+    $("c-ina").innerHTML = list.length ? '<table><thead><tr><th>Alumno</th><th>Último vuelo</th><th class="r">Días sin volar</th><th>Avión habitual</th><th>Instructor habitual</th><th class="r">Vuelos en el año</th><th class="r">Horas en el año</th></tr></thead><tbody>' +
+      list.map(function(a){ return '<tr><td>'+esc(a.nombre)+'</td><td class="num">'+fmtDate(a.ult)+'</td><td class="r">'+fmtInt(a.d)+'</td><td><span class="acdot" style="background:'+acColor(a.ac)+'"></span>'+esc(a.ac)+'</td><td>'+esc(a.inst)+'</td><td class="r">'+fmtInt(a.vuelos)+'</td><td class="r">'+hrs1(a.h)+'</td></tr>'; }).join("") +
+      '</tbody></table>' : '<p class="sub">Nadie en esta situación.</p>';
+  }
+
+  // ----- Control de carga de la pestaña «Vuelo» -----
+  function renderCarga(cfg){
+    var obs = [], hoy = new Date(), instrucc = /^(INST|EXA|READ|ADAP)$/;
+    var keyI = nameIndex(Object.keys(cfg.inst).map(function(k){ return cfg.inst[k].nombre; }).concat(state.rows.map(function(r){ return r.inst; })));
+    var instCfg = {}; Object.keys(cfg.inst).forEach(function(k){ instCfg[keyI(cfg.inst[k].nombre)] = 1; });
+    var sinTar = {};
+    state.rows.forEach(function(r){
+      if (r.date < cfg.desde) return;
+      if (r.date > hoy) obs.push([r, "Fecha futura", "Cargado con fecha " + fmtDate(r.date)]);
+      if (!r.pilot || r.pilot === "Sin nombre") obs.push([r, "Sin alumno / piloto", ""]);
+      if (instrucc.test(r.purpose) && r.inst === "Sin instructor" && !instCfg[keyI(r.pilot)]) obs.push([r, "Instrucción sin instructor", "Finalidad " + r.purpose]);
+      if (r.hours > 6) obs.push([r, "Horas fuera de lo normal", hrs1(r.hours) + " h en un vuelo"]);
+      if (!cfg.byMat[r.ac]) obs.push([r, "Matrícula sin tarifa", "«" + r.ac + "» no está en la pestaña Tarifas"]);
+      if (r.inst !== "Sin instructor" && !instCfg[keyI(r.inst)]){ var k = keyI(r.inst); (sinTar[k] = sinTar[k] || { n: r.inst, v: 0, ult: r }).v++; }
+    });
+    Object.keys(sinTar).forEach(function(k){ var x = sinTar[k]; obs.push([x.ult, "Instructor sin fila en Tarifas", x.n + " · " + x.v + " vuelos sin honorario calculable"]); });
+    // Mismo alumno cargado con nombres distintos (difieren en una letra)
+    var nombres = {}, key = nameIndex(state.rows.map(function(r){ return r.pilot; }));
+    state.rows.forEach(function(r){ if (r.date < cfg.desde) return; var k = key(r.pilot); if (!k) return; (nombres[k] = nombres[k] || {})[clean(r.pilot)] = r; });
+    Object.keys(nombres).forEach(function(k){
+      var ns = Object.keys(nombres[k]).filter(function(n, i, a){ return a.map(nrm).indexOf(nrm(n)) === i; });
+      if (ns.length > 1) obs.push([nombres[k][ns[0]], "Nombre escrito de varias formas", ns.join(" / ")]);
+    });
+    obs.sort(function(a, b){ return b[0].date - a[0].date; });
+    var cuenta = {}; obs.forEach(function(o){ cuenta[o[1]] = (cuenta[o[1]] || 0) + 1; });
+    $("c-car-res").textContent = obs.length ? Object.keys(cuenta).map(function(t){ return t + ": " + cuenta[t]; }).join(" · ") : "";
+    $("c-car").innerHTML = obs.length ? '<table><thead><tr><th>Fecha</th><th>Observación</th><th>Alumno / piloto</th><th>Avión</th><th>Instructor</th><th>Detalle</th></tr></thead><tbody>' +
+      obs.map(function(o){ var r = o[0]; return '<tr><td class="num">'+fmtDate(r.date)+'</td><td><span class="tag">'+esc(o[1])+'</span></td><td>'+esc(r.pilot)+'</td><td>'+esc(r.ac)+'</td><td>'+esc(r.inst)+'</td><td class="sub">'+esc(o[2])+'</td></tr>'; }).join("") +
+      '</tbody></table>' : '<p class="sub">Sin observaciones: la carga está prolija.</p>';
+  }
   function renderControles(){
     var cfg = ctrlConfig();
     $("c-nocfg").hidden = !!cfg;
     $("c-body").hidden = !cfg;
     if (!cfg || !state.rows) return;
     renderInstructores(cfg);
-    $("c-nota").innerHTML = 'El control de pagos y saldos de alumnos está en el tablero de Finanzas («Análisis Alumnos»). Honorarios: horas del mes × (% de la tarifa del avión, o el valor fijo del instructor) + viático por cada día con vuelos en avión.';
+    renderPend(cfg); renderInactivos(cfg); renderCarga(cfg);
+    $("c-nota").innerHTML = 'El control de pagos y saldos de alumnos está en el tablero de Finanzas («Análisis Alumnos»). Vuelos sin pago: las horas abonadas en «Ingresos», más el saldo inicial de la pestaña «Saldo inicial alumnos», se usan contra los vuelos de cada alumno en orden de fecha, por tipo de avión, desde el '+fmtDate(cfg.desde)+'; no se controlan instructores ni la lista «No controlar pagos de» de Tarifas. Honorarios: horas del mes × (% de la tarifa del avión, o el valor fijo del instructor) + viático por cada día con vuelos en avión.';
   }
 
   // ---------- Fondo claro / oscuro (se guarda en este navegador) ----------
   function temaActual(){ var t = document.documentElement.getAttribute("data-theme"); return t || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }
   function pintarTema(){ $("tema").textContent = temaActual() === "dark" ? "Fondo claro" : "Fondo oscuro"; }
+  $("c-dias").addEventListener("change", function(e){ state.ctrlDias = e.target.value; renderControles(); });
   $("tema").addEventListener("click", function(){
     var t = temaActual() === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", t);
